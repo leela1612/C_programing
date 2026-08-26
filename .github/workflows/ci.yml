@@ -1,0 +1,68 @@
+name: C CI (GCC)
+
+on:
+  push: {}
+  pull_request: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build tools (GCC, make)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gcc make
+
+      - name: List repository files (for debugging)
+        run: |
+          echo "Listing top-level files"
+          ls -la
+
+      - name: Find C source files
+        run: |
+          echo "C files:"
+          find . -name '*.c' -not -path './.github/*' -print || true
+
+      - name: Build using Makefile if present
+        run: |
+          set -e
+          if [ -f Makefile ] || [ -f makefile ]; then
+            echo "Makefile found, running make"
+            make -j$(nproc)
+          else
+            echo "No Makefile — compiling all .c files to build/ (compilation-only)"
+            mkdir -p build
+            files=$(find . -name '*.c' -not -path './.github/*' -print)
+            if [ -z "$files" ]; then
+              echo "No C source files found. Exiting with failure." && exit 1
+            fi
+            for f in $files; do
+              exe=build/$(echo "$f" | sed 's|^\./||; s|/|_|g; s|\.c$||')
+              echo "Compiling $f -> $exe"
+              gcc -Wall -Wextra -O2 -std=c11 -o "$exe" "$f"
+            done
+          fi
+
+      - name: Run compiled executables (optional, guarded)
+        if: success()
+        run: |
+          echo "Running any executables produced under build/"
+          if [ -d build ]; then
+            for exe in build/*; do
+              if [ -x "$exe" ]; then
+                echo "Running $exe"
+                timeout 5s "$exe" || true
+              fi
+            done
+          fi
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-artifacts
+          path: build/**
+          if-no-files-found: warn
